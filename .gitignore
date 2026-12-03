@@ -1,0 +1,4 @@
+.DS_Store
+*.log
+# Types the engine lays beside a mod while it hot reloads.
+.claude-plugin/types/

@@ -1,0 +1,13 @@
+{
+  "name": "mod-switchboard",
+  "displayName": "Mod Switchboard",
+  "version": "0.1.0",
+  "description": "A Mods pane that lists every mod and plugin on this computer with an On/Off switch for each. Type /mods to open it.",
+  "author": {
+    "name": "Ryan Martin"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/ryanmartin164/ryan-mods",
+  "keywords": ["mods", "plugins", "switch", "toggle", "mod", "function-hooks"],
+  "types": "./types/index.d.ts"
+}

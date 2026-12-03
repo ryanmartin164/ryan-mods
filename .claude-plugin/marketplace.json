@@ -1,0 +1,15 @@
+{
+  "name": "ryan-mods",
+  "owner": {
+    "name": "Ryan Martin"
+  },
+  "description": "Ryan's own Claude Code mods",
+  "plugins": [
+    {
+      "name": "mod-switchboard",
+      "source": "./plugins/mod-switchboard",
+      "description": "A Mods pane that lists every mod and plugin on this computer with an On/Off switch for each. Type /mods to open it.",
+      "version": "0.1.0"
+    }
+  ]
+}
