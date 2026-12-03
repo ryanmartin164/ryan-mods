@@ -111,6 +111,8 @@ async function settingsStamp($: EngineInterface) {
 
 async function scan($: EngineInterface): Promise<Board> {
   const rows: ModRow[] = []
+  const builtIn: string[] = []
+  const builtInNames: string[] = []
   let problem = ''
 
   // 1. Everything installed, on or off, as the claude command lists it.
@@ -123,6 +125,14 @@ async function scan($: EngineInterface): Promise<Board> {
       const id = text(p.id)
       if (!id) continue
       const name = bare(id)
+      // A newer claude command also lists the mods built into Claude. They are
+      // named under the rows, not switched.
+      if (id.endsWith('@builtin')) {
+        const title = text(p.displayName) || titleCase(name.replace(/^cc-plugin-/, ''))
+        builtIn.push(p.enabled === false ? `${title} (off)` : title)
+        builtInNames.push(name)
+        continue
+      }
       const scope = text(p.scope)
       const { manifest, isMod } = await inspect($, text(p.installPath))
       const isSelf = name === ME
@@ -144,7 +154,7 @@ async function scan($: EngineInterface): Promise<Board> {
     problem = `Could not read the list with the claude command: ${why(err)}`
   }
 
-  const known = new Set(rows.map(r => r.name))
+  const known = new Set([...rows.map(r => r.name), ...builtInNames])
   let loaded: readonly { name: string; scope: string; state: string }[] = []
   try {
     loaded = (await $.state.get(LOADED)).value ?? []
@@ -181,13 +191,13 @@ async function scan($: EngineInterface): Promise<Board> {
 
   // 3. What this chat loaded that neither list has: the built-in mods, by name,
   //    and anything else as a row with no switch.
-  const builtIn: string[] = []
   for (const p of loaded) {
     const name = bare(p.name)
     if (known.has(name)) continue
     known.add(name)
     if (p.scope === 'builtin') {
-      builtIn.push(titleCase(name.replace(/^cc-plugin-/, '')))
+      const title = titleCase(name.replace(/^cc-plugin-/, ''))
+      builtIn.push(p.state === 'disabled' ? `${title} (off)` : title)
       continue
     }
     rows.push({

@@ -26,16 +26,27 @@ const typed = (args: string) => ({
   presentation: { isFullscreen: true, columns: 120 },
 } as const)
 
-type Listed = { id: string; version: string; scope: string; enabled: boolean; installPath: string }
+type Listed = {
+  id: string
+  version: string
+  scope: string
+  enabled: boolean
+  installPath?: string
+  displayName?: string
+}
 
 // The world beneath the mod: a claude command that lists and switches four
-// plugins in memory, their folders, and what this chat says it loaded.
+// plugins in memory, their folders, and what this chat says it loaded. The
+// command also lists two built-in mods, as a newer one does: no folder, the
+// user scope, and a name of their own.
 function world(on: On, options: { hasCli?: boolean; refuses?: string } = {}) {
   const list: Listed[] = [
     { id: 'watch@claude-video', version: '0.3.2', scope: 'user', enabled: true, installPath: `${ROOT}/watch` },
     { id: 'human-in-the-loop@synced', version: '0.1.4', scope: 'synced', enabled: true, installPath: `${ROOT}/hitl` },
     { id: 'excalidraw@synced', version: '1.0.0', scope: 'synced', enabled: false, installPath: `${ROOT}/excalidraw` },
     { id: 'mod-switchboard@tools', version: '0.1.0', scope: 'user', enabled: true, installPath: `${ROOT}/me` },
+    { id: 'cc-plugin-verbs@builtin', version: 'unknown', scope: 'user', enabled: true, displayName: 'Spinner verbs' },
+    { id: 'cc-plugin-tips@builtin', version: 'unknown', scope: 'user', enabled: false, displayName: 'Tips' },
   ]
   const files: Record<string, string> = {
     [`${ROOT}/watch/.claude-plugin/plugin.json`]: JSON.stringify({ name: 'watch', description: 'Watch a video.' }),
@@ -115,6 +126,12 @@ test('the pane lists every mod and plugin with its switch, on every surface', as
     expect(await ui.find({ key: 'sw:mod-switchboard@tools' })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: /This pane/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /Easel/ })).toBeDefined()
+    // Built-in mods the claude command lists are named too, by their own
+    // name, with no row and no switch. One that is off says so.
+    expect(await ui.find({ key: 'sw:cc-plugin-verbs@builtin' })).toBeUndefined()
+    expect(await ui.find({ key: 'sw:cc-plugin-tips@builtin' })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /Easel, Spinner verbs, Tips \(off\)\. These have no switch\./ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /Cc Plugin/ })).toBeUndefined()
     await ui.unmount()
   }
 })
@@ -213,7 +230,8 @@ test('/mods list, /mods off and /mods on work without the pane', async ($, on) =
   expect(listed.text).toMatch(/on {3}Watch \(watch@claude-video\)/)
   expect(listed.text).toMatch(/off {2}Excalidraw \(excalidraw@synced\)/)
   expect(listed.text).toMatch(/Mod Switchboard \(mod-switchboard@tools\), This pane/)
-  expect(listed.text).toMatch(/Built into Claude, no switch: Easel/)
+  expect(listed.text).toMatch(/Built into Claude, no switch: Easel, Spinner verbs, Tips \(off\)/)
+  expect(listed.text).not.toMatch(/builtin/)
 
   ran.length = 0
   const off = await $.command.run(typed('off Watch'))
