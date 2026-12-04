@@ -8,6 +8,7 @@ Type `/mods` to open a pane that lists every mod and plugin on your computer. Ea
 
 - A switch runs `claude plugin enable` or `claude plugin disable`, the same thing Claude's own plugin menu does. Off means off in every new chat.
 - A chat that is already open keeps running a mod until it reloads. The row says so, and the pane offers a button that reloads the chat.
+- The bottom of the pane, What changed, lists the last six things that moved while the chat was open: a switch flipped here or in another chat, a plugin installed, a plugin removed.
 - `/mods list` prints the list. `/mods off <name>` and `/mods on <name>` flip one switch without the pane.
 - The pane has no switch for itself. Mods built into Claude are named but not switched, and neither are plugins your organization sets.
 
@@ -45,7 +46,7 @@ claude plugin test plugins/mod-switchboard
 
 Run both with the same Claude Code build that will load the mod, so the types match. The desktop app can carry a newer build than the `claude` on your PATH, and the older one then reports type errors that are not real.
 
-The tests cover the pane on all four surfaces, switch presses both ways, a refused switch, Refresh, the typed commands, and a missing `claude` command.
+The tests cover the pane on all four surfaces, the drawn switch, presses both ways, a refused switch, Refresh, Reload this chat, What changed, the typed commands, and a missing `claude` command. The desktop app draws the switch as a pill; a terminal, VS Code and the phones show an ON or OFF chip.
 
 ## License
 

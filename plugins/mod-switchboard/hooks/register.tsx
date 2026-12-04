@@ -1,7 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Board, ModRow } from '../types'
+import { PILL_HEIGHT, PILL_WIDTH, pill } from './look'
+import type { Board, Change, ModRow } from '../types'
 
 // The Mods pane: every mod and plugin on this computer, one row each, with an
 // On/Off switch. A switch runs `claude plugin enable` or `claude plugin
@@ -13,18 +14,24 @@ const ME = 'mod-switchboard'
 const PANE = 'mods'
 const TITLE = 'Mods'
 const WATCH_MS = 5000
-const SWITCH_COLS = 12
+const CHIP_COLS = 12
+const PILL_COLS = 8
+const KEPT_CHANGES = 6
+// Figure spaces: each as wide as a digit, so the pressable part covers the pill.
+const PRESS_AREA = '\u2007\u2007\u2007\u2007'
 
 const EMPTY: Board = { rows: [], builtIn: [], problem: '', canReload: false, scannedAt: 0 }
 
 const board = atom({ plugin: 'mod-switchboard', key: 'board' } as const, EMPTY, { shape: 'board-1' })
 const note = atom({ plugin: 'mod-switchboard', key: 'note' } as const, '')
 const busy = atom({ plugin: 'mod-switchboard', key: 'busy' } as const, '')
+const changes = atom({ plugin: 'mod-switchboard', key: 'changes' } as const, [] as readonly Change[], { shape: 'changes-1' })
 const LOADED = { plugin: 'engine', key: 'plugins' } as const
 
 // Module variables start over at a reload. Both are found again by themselves.
 let cli = ''
 let stamp = -1
+let scanning: Promise<void> = Promise.resolve()
 
 const text = (v: unknown) => (typeof v === 'string' ? v : '')
 const bare = (name: string) => name.split('@')[0] ?? name
@@ -206,11 +213,14 @@ async function scan($: EngineInterface): Promise<Board> {
       title: titleCase(name),
       what: '',
       version: '',
-      scope: p.scope,
+      scope: p.scope === 'session' ? 'handed' : p.scope,
       isOn: p.state !== 'disabled',
-      isMod: true,
+      // The engine does not say whether it changes the interface. One given to
+      // this chat as a folder is most often a set of skills, so it goes with the
+      // plugins. No setting holds it, so there is nothing to switch.
+      isMod: name === ME || p.scope !== 'session',
       canSwitch: false,
-      tag: name === ME ? 'This pane' : p.scope === 'session' ? 'This chat only' : 'No switch',
+      tag: name === ME ? 'This pane' : 'No switch',
     })
   }
 
@@ -225,38 +235,70 @@ async function scan($: EngineInterface): Promise<Board> {
   return { rows, builtIn: builtIn.sort(), problem, canReload, scannedAt: (await $.clock.now()) || 1 }
 }
 
-async function rescan($: EngineInterface) {
-  const next = await scan($)
-  stamp = await settingsStamp($)
-  await update($, board, () => next)
+// What is different between two looks: a switch that moved, here or in another
+// chat, and anything installed or removed. A look that failed says nothing.
+function compare(before: Board, after: Board): Change[] {
+  if (before.scannedAt === 0 || before.problem || after.problem) return []
+  const listed = (b: Board) => new Map(b.rows.filter(r => r.id.includes('@')).map(r => [r.id, r]))
+  const old = listed(before)
+  const now = listed(after)
+  const found: Change[] = []
+  for (const [id, r] of now) {
+    const was = old.get(id)
+    if (!was) found.push({ title: r.title, what: 'installed', at: after.scannedAt })
+    else if (was.isOn !== r.isOn) found.push({ title: r.title, what: r.isOn ? 'turned on' : 'turned off', at: after.scannedAt })
+  }
+  for (const [id, r] of old) if (!now.has(id)) found.push({ title: r.title, what: 'removed', at: after.scannedAt })
+  return found
+}
+
+// One look at a time, so one change is never counted twice.
+function rescan($: EngineInterface): Promise<void> {
+  const look = async () => {
+    const before = await read($, board)
+    const next = await scan($)
+    stamp = await settingsStamp($)
+    await update($, board, () => next)
+    const found = compare(before, next)
+    if (found.length > 0) await update($, changes, seen => [...found, ...seen].slice(0, KEPT_CHANGES))
+  }
+  scanning = scanning.then(look, look)
+  return scanning
 }
 
 // Flips one switch through the claude command, then looks again.
-async function flip($: EngineInterface, id: string) {
-  if (await read($, busy)) return
+// Answers what happened. The pane keeps only a failure as a note: a switch that
+// moved shows under What changed.
+async function flip($: EngineInterface, id: string): Promise<string> {
+  if (await read($, busy)) return ''
   const row = (await read($, board)).rows.find(r => r.id === id)
-  if (!row || !row.canSwitch) return
+  if (!row || !row.canSwitch) return ''
   const turnOff = row.isOn
+  let said = ''
+  let failed = false
   await update($, busy, () => id)
   try {
     const out = await runCli($, ['plugin', turnOff ? 'disable' : 'enable', id, '--json'])
     const result = lastJson(out.stdout)
     if (out.exitCode === 0 && result.outcome === 'ok') {
-      const said = turnOff ? `${row.title} is off. New chats start without it.` : `${row.title} is on. New chats start with it.`
-      await update($, note, () => said)
+      said = turnOff ? `${row.title} is off. New chats start without it.` : `${row.title} is on. New chats start with it.`
     } else {
       const reason = text(result.message) || out.stderr.trim() || `exit code ${out.exitCode}`
-      await update($, note, () => `Could not turn ${row.title} ${turnOff ? 'off' : 'on'}: ${cut(reason, 160)}`)
+      said = `Could not turn ${row.title} ${turnOff ? 'off' : 'on'}: ${cut(reason, 160)}`
+      failed = true
     }
   } catch (err) {
-    await update($, note, () => `Could not turn ${row.title} ${turnOff ? 'off' : 'on'}: ${why(err)}`)
+    said = `Could not turn ${row.title} ${turnOff ? 'off' : 'on'}: ${why(err)}`
+    failed = true
   }
+  await update($, note, () => (failed ? said : ''))
   try {
     await rescan($)
   } catch {
-    // The note already says what happened. The next look fixes the list.
+    // What happened is already known. The next look fixes the list.
   }
   await update($, busy, () => '')
+  return said
 }
 
 async function refresh($: EngineInterface) {
@@ -296,6 +338,14 @@ const WHERE: Record<string, string> = {
   local: 'This project, you only',
   managed: 'From your organization',
   session: 'Written in this chat',
+  handed: 'Given to this chat when it started',
+}
+
+// The time of day, as a clock on the wall says it.
+function clockTime(ms: number) {
+  const d = new Date(ms)
+  const h = d.getHours()
+  return `${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
 }
 
 export const register: Register = on => {
@@ -340,8 +390,7 @@ export const register: Register = on => {
       if (!row) return { text: `No mod or plugin is called "${want}". Type /mods list to see the names.` }
       if (!row.canSwitch) return { text: `${row.title} has no switch: ${row.tag}.` }
       if (row.isOn === (verb === 'on')) return { text: `${row.title} is already ${verb}.` }
-      await flip($, row.id)
-      return { text: (await read($, note)) || `${row.title} did not change.` }
+      return { text: (await flip($, row.id)) || `${row.title} did not change.` }
     }
 
     await $.ui.open({ id: PANE, title: TITLE })
@@ -361,8 +410,12 @@ export const register: Register = on => {
     const now = await read($, board)
     const said = await read($, note)
     const working = await read($, busy)
+    const moved = await read($, changes)
     const cols = Math.max(30, e.props.bodyColumns)
-    const left = Math.max(16, cols - SWITCH_COLS)
+    // Two lines of a description. A terminal's letters are one cell each; the
+    // other surfaces set type, where about five letters take four cells.
+    // (maxLines would say this better, but older builds refuse a pane with it.)
+    const perCell = e.surface === 'terminal' ? 1 : 1.25
 
     // What this chat has loaded. An older Claude Code does not say, and then
     // no row shows a catch-up line.
@@ -383,48 +436,107 @@ export const register: Register = on => {
       return ''
     }
 
+    // A thin line under a heading, a thick one between two sections. A surface
+    // that can draw part of a row gets a hairline, a terminal a row of dashes.
+    const line = (weight: 'thin' | 'thick') =>
+      e.surface === 'terminal' ? (
+        <Text dimColor={weight === 'thin'} wrap="truncate-end">
+          {(weight === 'thin' ? '\u2500' : '\u2501').repeat(cols)}
+        </Text>
+      ) : (
+        <Box
+          width={cols}
+          height={weight === 'thin' ? 0.05 : 0.1}
+          marginTop={weight === 'thin' ? 1 : 2}
+          backgroundColor={weight === 'thin' ? 'promptBorder' : 'inactive'}
+        />
+      )
+
+    const heading = (title: string, about: string, isFirst = false) => (
+      <Box flexDirection="column">
+        {isFirst ? null : line('thick')}
+        <Box flexDirection="column" marginTop={1}>
+          <Text size="heading" weight="semibold">
+            {title}
+          </Text>
+          {about ? (
+            <Text dimColor wrap="wrap">
+              {about}
+            </Text>
+          ) : null}
+        </Box>
+        {line('thin')}
+      </Box>
+    )
+
+    // The desktop app draws a plain Button with no frame, so a real one lies
+    // over a drawing of the switch: it keeps the click, the keyboard and the
+    // focus ring. Every other surface gets a chip in an ordinary Button.
+    const toggle = (r: ModRow) => {
+      const verb = `Turn ${r.title} ${r.isOn ? 'off' : 'on'}`
+      if (e.surface === 'desktop') {
+        const { Svg } = $.ui.resolve(e)
+        const state = working === r.id ? 'working' : r.isOn ? 'on' : 'off'
+        return (
+          <Box>
+            <Svg source={pill(state)} alt={state === 'working' ? 'Working' : r.isOn ? 'On' : 'Off'} width={PILL_WIDTH} height={PILL_HEIGHT} />
+            <Box position="absolute" top={0} bottom={0} left={0} right={0} justifyContent="center" alignItems="center">
+              <Button key={`sw:${r.id}`} label={verb} plain onPress={() => flip($, r.id)}>
+                <Text>{PRESS_AREA}</Text>
+              </Button>
+            </Box>
+          </Box>
+        )
+      }
+      return (
+        <Button key={`sw:${r.id}`} label={verb} onPress={() => flip($, r.id)}>
+          {working === r.id ? (
+            <Text dimColor>{' working '}</Text>
+          ) : r.isOn ? (
+            <Text backgroundColor="success" color="inverseText" weight="semibold">
+              {'  ON  \u25CF '}
+            </Text>
+          ) : (
+            <Text backgroundColor="inactive" color="inverseText">
+              {' \u25CF  OFF '}
+            </Text>
+          )}
+        </Button>
+      )
+    }
+
     const draw = (r: ModRow) => {
       const behind = lag(r)
       const where = WHERE[r.scope] ?? r.scope
-      const meta = [where, r.version ? `version ${r.version}` : ''].filter(Boolean).join(', ')
+      const meta = [where, r.version && r.version !== 'unknown' ? `version ${r.version}` : ''].filter(Boolean).join(', ')
+      const right = r.canSwitch ? (e.surface === 'desktop' ? PILL_COLS : CHIP_COLS) : r.tag.length + 2
+      const left = Math.max(16, cols - right)
       return (
-        <Box key={`row:${r.id}`} flexDirection="row" justifyContent="space-between" gap={1} marginTop={1}>
+        <Box key={`row:${r.id}`} flexDirection="row" justifyContent="space-between" alignItems="center" gap={1} marginTop={2}>
           <Box flexDirection="column" width={left}>
-            <Text bold dimColor={!r.isOn} wrap="truncate-end">
-              {cut(r.title, left)}
+            <Text weight="semibold" dimColor={!r.isOn} wrap="truncate-end">
+              {r.title}
             </Text>
             {r.what ? (
               <Text dimColor wrap="wrap">
-                {cut(r.what, left * 2 - 2)}
+                {cut(r.what, Math.floor(left * 2 * perCell) - 4)}
               </Text>
             ) : null}
             {meta ? (
-              <Text dimColor italic wrap="truncate-end">
-                {cut(meta, left)}
+              <Text dimColor size="caption" wrap="truncate-end">
+                {meta}
               </Text>
             ) : null}
             {behind ? (
-              <Text color="warning" wrap="wrap">
+              <Text color="warning" size="caption" wrap="wrap">
                 {behind}
               </Text>
             ) : null}
           </Box>
           {r.canSwitch ? (
-            <Button key={`sw:${r.id}`} onPress={() => flip($, r.id)}>
-              {working === r.id ? (
-                <Text dimColor>{' working '}</Text>
-              ) : r.isOn ? (
-                <Text backgroundColor="success" color="inverseText" bold>
-                  {'  ON  ● '}
-                </Text>
-              ) : (
-                <Text backgroundColor="inactive" color="inverseText">
-                  {' ●  OFF '}
-                </Text>
-              )}
-            </Button>
+            toggle(r)
           ) : (
-            <Text dimColor italic>
+            <Text dimColor size="caption">
               {r.tag}
             </Text>
           )}
@@ -439,8 +551,8 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="column" width={cols}>
-        <Box flexDirection="row" justifyContent="space-between" gap={1}>
-          <Text dimColor>
+        <Box flexDirection="row" justifyContent="space-between" alignItems="center" gap={1}>
+          <Text dimColor tabular>
             {now.scannedAt === 0 ? 'Looking for mods.' : `${onCount} on, ${now.rows.length - onCount} off`}
           </Text>
           <Button key="refresh" onPress={() => refresh($)}>
@@ -455,21 +567,15 @@ export const register: Register = on => {
         ) : null}
 
         {mods.length > 0 ? (
-          <Box flexDirection="column" marginTop={1}>
-            <Text bold>Mods</Text>
-            <Text dimColor wrap="wrap">
-              Change how Claude looks or works.
-            </Text>
+          <Box flexDirection="column">
+            {heading('Mods', 'Change how Claude looks or works.', true)}
             {mods.map(draw)}
           </Box>
         ) : null}
 
         {plugins.length > 0 ? (
-          <Box flexDirection="column" marginTop={1}>
-            <Text bold>Plugins</Text>
-            <Text dimColor wrap="wrap">
-              Add skills and commands.
-            </Text>
+          <Box flexDirection="column" marginTop={2}>
+            {heading('Plugins', 'Add skills and commands.', mods.length === 0)}
             {plugins.map(draw)}
           </Box>
         ) : null}
@@ -479,33 +585,53 @@ export const register: Register = on => {
         ) : null}
 
         {now.builtIn.length > 0 ? (
-          <Box flexDirection="column" marginTop={1}>
-            <Text bold>Built into Claude</Text>
-            <Text dimColor wrap="wrap">
-              {`${now.builtIn.join(', ')}. These have no switch.`}
-            </Text>
+          <Box flexDirection="column" marginTop={2}>
+            {heading('Built into Claude', '')}
+            <Box marginTop={1}>
+              <Text dimColor wrap="wrap">
+                {`${now.builtIn.join(', ')}. These have no switch.`}
+              </Text>
+            </Box>
           </Box>
         ) : null}
 
-        <Box flexDirection="column" marginTop={1}>
-          {said ? (
-            <Text color="success" wrap="wrap">
-              {said}
-            </Text>
-          ) : null}
-          {isWaiting ? (
-            <Text color="warning" wrap="wrap">
-              This chat has not caught up with every switch. New chats already have.
-            </Text>
-          ) : null}
-          {isWaiting && now.canReload ? (
-            <Button key="reload" onPress={() => reload($)}>
-              Reload this chat
-            </Button>
-          ) : null}
-          <Text dimColor wrap="wrap">
-            Off means off in every new chat on this computer.
-          </Text>
+        <Box flexDirection="column" marginTop={2}>
+          {heading('What changed', 'Off means off in every new chat on this computer.')}
+          <Box flexDirection="column" marginTop={1}>
+            {said ? (
+              <Text color={said.startsWith('Could not') ? 'error' : 'success'} wrap="wrap">
+                {said}
+              </Text>
+            ) : null}
+            {moved.length === 0 ? (
+              <Text dimColor wrap="wrap">
+                Nothing yet in this chat.
+              </Text>
+            ) : (
+              moved.map((c, i) => (
+                <Box key={`change:${i}`} flexDirection="row" justifyContent="space-between" gap={1}>
+                  <Text wrap="truncate-end">{`${c.title} ${c.what}`}</Text>
+                  <Text dimColor size="caption" tabular>
+                    {clockTime(c.at)}
+                  </Text>
+                </Box>
+              ))
+            )}
+            {isWaiting ? (
+              <Box flexDirection="column" marginTop={1}>
+                <Text color="warning" wrap="wrap">
+                  This chat has not caught up with every switch. New chats already have.
+                </Text>
+              </Box>
+            ) : null}
+            {isWaiting && now.canReload ? (
+              <Box marginTop={1}>
+                <Button key="reload" onPress={() => reload($)}>
+                  Reload this chat
+                </Button>
+              </Box>
+            ) : null}
+          </Box>
         </Box>
       </Box>
     )

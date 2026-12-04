@@ -1,7 +1,7 @@
 {
   "name": "mod-switchboard",
   "displayName": "Mod Switchboard",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A Mods pane that lists every mod and plugin on this computer with an On/Off switch for each. Type /mods to open it.",
   "author": {
     "name": "Ryan Martin"

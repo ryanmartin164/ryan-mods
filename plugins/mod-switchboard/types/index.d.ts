@@ -7,7 +7,7 @@ export type ModRow = {
   title: string
   what: string
   version: string
-  // user, project, local, synced, managed, session.
+  // user, project, local, synced, managed, session, handed.
   scope: string
   // On in settings, which is what a new chat starts from.
   isOn: boolean
@@ -32,8 +32,15 @@ export type Board = {
   scannedAt: number
 }
 
+// One thing that moved between two looks, newest first in the list.
+export type Change = {
+  title: string
+  what: 'turned on' | 'turned off' | 'installed' | 'removed'
+  at: number
+}
+
 declare module 'claude-code' {
   interface PluginState {
-    'mod-switchboard': { board: Shaped<Board>; note: string; busy: string }
+    'mod-switchboard': { board: Shaped<Board>; note: string; busy: string; changes: Shaped<readonly Change[]> }
   }
 }
