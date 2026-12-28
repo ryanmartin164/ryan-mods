@@ -10,6 +10,12 @@
       "source": "./plugins/mod-switchboard",
       "description": "A Mods pane that lists every mod and plugin on this computer with an On/Off switch for each. Type /mods to open it.",
       "version": "0.2.0"
+    },
+    {
+      "name": "autocorrect",
+      "source": "./plugins/autocorrect",
+      "description": "Fixes capitals, contractions and clear typos in the message box as you type. Backspace takes a fix back.",
+      "version": "0.1.0"
     }
   ]
 }
