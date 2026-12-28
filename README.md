@@ -12,6 +12,19 @@ Type `/mods` to open a pane that lists every mod and plugin on your computer. Ea
 - `/mods list` prints the list. `/mods off <name>` and `/mods on <name>` flip one switch without the pane.
 - The pane has no switch for itself. Mods built into Claude are named but not switched, and neither are plugins your organization sets.
 
+## autocorrect
+
+Fixes your typing in the message box, the way a phone does. A word is checked when you press Space or type punctuation after it.
+
+- Capitalizes "I" and the first word of a sentence, puts in missing apostrophes, and fixes clear typos.
+- Press Backspace right after a fix to get back what you typed. A spelling you take back is left alone from then on. A capital you take back stays down until that message is sent or cleared.
+- A word it is unsure of gets a red underline and is not changed.
+- It skips code, file names, links, slash commands, pasted text, words in all capitals, and names in the middle of a sentence.
+- The last word is only checked if you type a space or punctuation before you press Enter.
+- `/autocorrect off` and `/autocorrect on` switch it. `/autocorrect add <word>`, `remove <word>` and `words` manage the words it leaves alone.
+
+It asks the spelling corrector built into macOS, so nothing you type leaves the computer and no model is called. On other systems only capitals and a few listed typos are fixed. It works in Claude Code, not in regular Claude chats.
+
 ## Install
 
 At the prompt of a terminal session:
@@ -19,6 +32,8 @@ At the prompt of a terminal session:
 ```
 /plugin install mod-switchboard --marketplace ryanmartin164/ryan-mods
 ```
+
+These steps name `mod-switchboard`. Put `autocorrect` in its place for the other mod.
 
 Answer `y` to add the marketplace, then pick a scope. The user scope turns the mod on in every chat.
 
@@ -42,11 +57,13 @@ It was built and tested on macOS. It has not been tried on Windows or Linux.
 ```
 claude plugin validate plugins/mod-switchboard
 claude plugin test plugins/mod-switchboard
+claude plugin validate plugins/autocorrect
+claude plugin test plugins/autocorrect
 ```
 
 Run both with the same Claude Code build that will load the mod, so the types match. The desktop app can carry a newer build than the `claude` on your PATH, and the older one then reports type errors that are not real.
 
-The tests cover the pane on all four surfaces, the drawn switch, presses both ways, a refused switch, Refresh, Reload this chat, What changed, the typed commands, and a missing `claude` command. The desktop app draws the switch as a pill; a terminal, VS Code and the phones show an ON or OFF chip.
+The mod-switchboard tests cover the pane on all four surfaces, the drawn switch, presses both ways, a refused switch, Refresh, Reload this chat, What changed, the typed commands, and a missing `claude` command. The desktop app draws the switch as a pill; a terminal, VS Code and the phones show an ON or OFF chip.
 
 ## License
 

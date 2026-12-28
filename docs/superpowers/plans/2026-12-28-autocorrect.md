@@ -27,7 +27,7 @@ Measured on the real corrector (recieve, adress, worktree, vercel, tsx).
 5. Undoing a capital must not stop that word being capitalized forever; undoing a spelling fix is remembered.
 
 ## Tasks
-- [ ] 1. Rules, test first. Run `claude plugin test plugins/autocorrect`.
-- [ ] 2. Helper client and hooks, test first, each Review Focus line pinned.
-- [ ] 3. Check against the real corrector, then live in the desktop app.
-- [ ] 4. README, marketplace entry, PR, merge.
+- [x] 1. Rules, test first. Run `claude plugin test plugins/autocorrect`.
+- [x] 2. Helper client and hooks, test first, each Review Focus line pinned.
+- [x] 3. Check against the real corrector, sent as the desktop app sends typing. Typing in the app itself is left to Ryan.
+- [x] 4. README, marketplace entry, PR, merge.

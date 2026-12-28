@@ -1,0 +1,12 @@
+{
+  "name": "autocorrect",
+  "displayName": "Autocorrect",
+  "version": "0.1.0",
+  "description": "Fixes capitals, contractions and clear typos in the message box as you type. Backspace takes a fix back.",
+  "author": {
+    "name": "Ryan Martin"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/ryanmartin164/ryan-mods",
+  "keywords": ["mods", "autocorrect", "spelling", "typing", "function-hooks"]
+}
